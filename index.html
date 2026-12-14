@@ -1747,7 +1747,10 @@ THE SOFTWARE.
         t &&
           (i || (s && s.team !== e.team && n.age < 1.8)
             ? (this.record(e, "steals"), this.event("steal", e, 0.85, i ? i.id : s.id))
-            : (s && n.kind === "pass" && e !== s && this.record(s, "passes"), this.event("catch", e, 0.48))),
+            : (s && n.kind === "pass" && e !== s && this.record(s, "passes"),
+              this.event("catch", e, 0.48),
+              s && n.kind === "pass" && e !== s && s.team === e.team && n.age > 0.25 &&
+                ((e.trickBoost = fn(e.trickBoost, 0.55)), (e.stamina = _n(100, e.stamina + 6)), this.event("passBoost", e, 0.6)))),
         (e.hasBall = !0),
         (e.held = 0),
         (e.grace = fn(e.grace, e.human >= 0 ? 0.58 : 0.28)),
@@ -1845,6 +1848,7 @@ THE SOFTWARE.
         (s.owner = -1),
         (s.last = e.id),
         (s.intended = o ? o.id : -1),
+        (s.homeT = t && o ? 1.4 : 0),
         (s.kind = t ? "pass" : "shot"),
         (e.hasBall = !1),
         (e.reload = 0.27),
@@ -1935,6 +1939,26 @@ THE SOFTWARE.
             (t.vz += (Dt(dzs * 5, -30, 30) - t.vz) * kql));
         }
       }
+      if (t.homeT > 0 && t.kind === "pass") {
+        t.homeT = zt(t.homeT, e);
+        let RQ = this.players[t.intended];
+        if (RQ && t.age > 0.08 && !RQ.fall && !RQ.stun) {
+          let hs = Fn(t.vx, t.vz),
+            hx = RQ.x - t.x,
+            hz = RQ.z - t.z,
+            hd = Fn(hx, hz);
+          if (hs > 1 && hd > 1.2 && hd < 40) {
+            let tt = hd / hs,
+              cur = sr(t.vx, t.vz),
+              df = Kn(sr(hx + RQ.vx * tt * 0.6, hz + RQ.vz * tt * 0.6) - cur),
+              mx = 1 * e;
+            if (It(df) < 1.1) {
+              let na = cur + Dt(df, -mx, mx);
+              ((t.vx = dt(na) * hs), (t.vz = Tt(na) * hs));
+            }
+          }
+        }
+      }
       let i = t.x,
         s = t.y,
         o = t.z,
@@ -1998,6 +2022,7 @@ THE SOFTWARE.
       ((o.x += e * i), (o.y += t * i), (o.z += n * i));
       let a = -(o.vx * e + o.vy * t + o.vz * n);
       if (a > 0) {
+        o.homeT = 0;
         ((o.ax = o.az = 0), (o.gravity = jr), (o.style = ""));
         let l = a * (a < 0.9 ? 1 : 1 + s);
         ((o.vx += e * l), (o.vy += t * l), (o.vz += n * l));
@@ -34277,7 +34302,7 @@ void main(){
         }
       } else if (B && A - B.time < (B.type === "hoopOn" ? 2.4 : 1.09)) {
         let P = (A - B.time) / (B.type === "hoopOn" ? 2.4 : 1.09),
-          pe = ["land", "perfect", "super", "gate", "perfectDodge", "megaCombo", "lap", "hoopOn", "torii", "wind", "spinDodge"].includes(B.type),
+          pe = ["land", "perfect", "super", "gate", "perfectDodge", "megaCombo", "lap", "hoopOn", "torii", "wind", "spinDodge", "passBoost"].includes(B.type),
           fe = B.type === "miss" || B.type === "countered",
           z =
             {
@@ -34298,6 +34323,7 @@ void main(){
               gate: n("¡ARO DE TRUCO!", "TRICK GATE!"),
               perfectDodge: B.counter ? n("¡360° PERFECTO!", "PERFECT 360°!") : n("¡ESQUIVE PERFECTO!", "PERFECT DODGE!"),
               spinDodge: n("¡GIRO 360°!", "360° SPIN!"),
+              passBoost: n("¡PASE!", "PASS!"),
               countered: n("¡AL PISO!", "TRIPPED!"),
               miss: n("¡FALLO!", "MISS!"),
               steal: n("¡ROBO!", "STEAL!"),
@@ -34327,7 +34353,7 @@ void main(){
                   : n("¡TIRÁ LA PELOTA ADENTRO!", "SHOOT IT IN!")
                 : B.type === "lap"
                 ? n("¡A TIRAR AL ARO!", "GO FOR THE HOOP!")
-                : (B.type === "megaCombo" || B.counter ? n("SÚPER TURBO", "SUPER BOOST") : B.type === "perfectDodge" ? "+ TURBO" : B.type === "spinDodge" ? n("INTOCABLE", "UNTOUCHABLE") : F[B.trick] || "") + "  " + B.speed + " KM/H",
+                : (B.type === "megaCombo" || B.counter ? n("SÚPER TURBO", "SUPER BOOST") : B.type === "perfectDodge" ? "+ TURBO" : B.type === "spinDodge" ? n("INTOCABLE", "UNTOUCHABLE") : B.type === "passBoost" ? "+ TURBO" : F[B.trick] || "") + "  " + B.speed + " KM/H",
               0,
               48,
               16,
@@ -34730,7 +34756,7 @@ void main(){
         )),
       (r.type === "steal" ||
         (r.type === "hit" && r.power > 0.72) ||
-        ["land", "miss", "perfect", "super", "gate", "perfectDodge", "megaCombo", "megaMiss", "lap", "needLap", "locked", "wallOnly", "torii", "spinDodge", "countered"].includes(r.type)) &&
+        ["land", "miss", "perfect", "super", "gate", "perfectDodge", "megaCombo", "megaMiss", "lap", "needLap", "locked", "wallOnly", "torii", "spinDodge", "countered", "passBoost"].includes(r.type)) &&
         n >= 0 &&
         (r.type === "perfectDodge" || r.type === "countered" || !$s[n] || Zo - $s[n].time > 0.55 || !["super", "gate", "perfectDodge", "megaCombo", "lap"].includes($s[n].type)) &&
         ($s[n] = { type: r.type, time: Zo, trick: r.trick, count: r.count, counter: r.counter, speed: Math.round(Math.hypot(e.players[r.id].vx, e.players[r.id].vz) * 3.6) }),
