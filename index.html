@@ -468,7 +468,8 @@ THE SOFTWARE.
     ],
     CTRL_DEV = 0,
     CAP = null,
-    CAPW = 0;
+    CAPW = 0,
+    TOUCH = { on: 0, play: 0, x: 0, y: 0, rim: 0, b: {} };
   function ctrlLoad(o) {
     let d = CTRL_DEF();
     try {
@@ -497,6 +498,7 @@ THE SOFTWARE.
   }
   // Etiqueta del boton de una accion para el jugador p (pad: si usa joystick).
   function BTN(act, pad, p) {
+    if (TOUCH.play && !pad && !p) return { jump: "A", attack: "X", skill: "B", special: "Y", boost: "TURBO", tackle: "TACL.", spin: "360", swap: typeof an !== "undefined" && an.lang !== "es" ? "TAP" : "TOCÁ" }[act];
     return pad ? CTRL_PADN[CTRL.pad[act]] ?? "?" : keyName(CTRL.kb[p ? 1 : 0][act]);
   }
   // ===== Combate (portado de la rama Combo): fijacion de objetivo, aviso de ataque,
@@ -33520,6 +33522,7 @@ void main(){
         KeyU: "rematch",
       };
     (addEventListener("keydown", (g) => {
+      TOUCH.on = 0;
       if (CAP) {
         (g.preventDefault(), g.repeat || CAP.key(g.code));
         return;
@@ -33531,7 +33534,9 @@ void main(){
         !g.repeat && (e(), t.add(g.code), n.add(g.code), u[g.code] && r(u[g.code], !1, g.code)));
     }),
       addEventListener("keyup", (g) => t.delete(g.code)),
-      addEventListener("pointerdown", e),
+      addEventListener("pointerdown", (ev) => {
+        (ev.pointerType === "touch" && (TOUCH.on = 1), e());
+      }),
       addEventListener("pointermove", (g) => {
         ((i.x = g.clientX / innerWidth - 0.5), (i.y = g.clientY / innerHeight - 0.5));
       }));
@@ -33543,6 +33548,125 @@ void main(){
         let b = g?.axes[p] || 0;
         return Math.abs(b) < 0.17 ? 0 : (Math.sign(b) * (Math.min(1, Math.abs(b)) - 0.17)) / 0.83;
       };
+
+    // ===== Controles tactiles: joystick a la izquierda, botones a la derecha =====
+    let TU = (() => {
+      let st = document.createElement("style");
+      st.textContent =
+        "#touch{position:fixed;inset:0;z-index:5;pointer-events:none;display:none;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}" +
+        "#touch .tz{position:absolute;left:0;top:20vh;width:46vw;bottom:0;pointer-events:auto;touch-action:none}" +
+        "#touch .tb{position:absolute;pointer-events:auto;touch-action:none;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;background:rgba(18,10,51,.52);border:.6vh solid var(--c,#fff);box-shadow:0 .7vh 0 rgba(0,0,0,.38);transform:translate(50%,50%);font-family:var(--text)}" +
+        "#touch .tb b{font-size:5.2vh;line-height:1;font-weight:700}" +
+        "#touch .tb small{font-size:1.9vh;letter-spacing:.04em;margin-top:.4vh;opacity:.92}" +
+        "#touch .tb.sm b{font-size:3.4vh}#touch .tb.on{background:var(--c,#fff);color:#140a33;transform:translate(50%,50%) scale(.93)}" +
+        "#touch .jb{position:absolute;width:30vh;height:30vh;margin:-15vh 0 0 -15vh;border-radius:50%;border:.6vh solid rgba(255,255,255,.45);background:rgba(18,10,51,.32);pointer-events:none}" +
+        "#touch .jb.rim{border-color:#25f3ff;box-shadow:0 0 2.4vh #25f3ff}" +
+        "#touch .jk{position:absolute;left:50%;top:50%;width:13vh;height:13vh;margin:-6.5vh 0 0 -6.5vh;border-radius:50%;background:rgba(255,255,255,.78);box-shadow:0 .6vh 0 rgba(0,0,0,.35)}" +
+        "#touch .tp{position:absolute;top:2.5vh;right:2.5vh;width:9vh;height:9vh;pointer-events:auto;touch-action:none;border-radius:1.6vh;background:rgba(18,10,51,.6);border:.5vh solid rgba(255,255,255,.6);color:#fff;font:700 3.4vh var(--text);display:flex;align-items:center;justify-content:center}" +
+        "#touch .rot{position:absolute;inset:0;z-index:9;display:none;flex-direction:column;gap:3vh;align-items:center;justify-content:center;text-align:center;background:#110a2d;color:#fff;font:700 4.6vw var(--text);pointer-events:auto;padding:8vw}" +
+        "#touch .rot i{font-style:normal;font-size:16vw}";
+      document.head.appendChild(st);
+      let es = () => typeof an === "undefined" || an.lang === "es",
+        root = document.createElement("div"),
+        zone = document.createElement("div"),
+        base = document.createElement("div"),
+        knob = document.createElement("div"),
+        rot = document.createElement("div"),
+        pz = document.createElement("div");
+      ((root.id = "touch"), (zone.className = "tz"), (base.className = "jb"), (knob.className = "jk"), (rot.className = "rot"), (pz.className = "tp"), (pz.textContent = "❚❚"));
+      (base.appendChild(knob), root.append(zone, base, pz, rot));
+      let BT = [
+          ["jump", "A", ["SALTO", "JUMP"], 25, 31, 19, "#6dff8a"],
+          ["attack", "X", ["CARGA", "CHECK"], 43, 47, 15, "#5fb8ff"],
+          ["skill", "B", ["GOLPE", "PUNCH"], 7, 47, 15, "#ff5f7a"],
+          ["special", "Y", ["ESQUIVE", "DODGE"], 25, 63, 15, "#ffd84a"],
+          ["boost", "»", ["TURBO", "BOOST"], 46, 14, 13, "#25f3ff"],
+          ["tackle", "⚡", ["TACLEADA", "TACKLE"], 46, 79, 12, "#ff8a3c"],
+          ["spin", "360", ["GIRO", "SPIN"], 5, 79, 12, "#c58bff"],
+        ].map(([act, l, cap, rr, bb, sz, c]) => {
+          let el = document.createElement("div");
+          ((el.className = "tb" + (sz < 14 ? " sm" : "")),
+            (el.style.cssText = "right:" + rr + "vh;bottom:" + bb + "vh;width:" + sz + "vh;height:" + sz + "vh;--c:" + c),
+            (el.innerHTML = "<b>" + l + "</b><small></small>"));
+          let up = () => ((TOUCH.b[act] = 0), el.classList.remove("on"));
+          (el.addEventListener("pointerdown", (ev) => {
+            (ev.preventDefault(), (TOUCH.on = 1), (TOUCH.b[act] = 1), el.classList.add("on"));
+            try {
+              el.setPointerCapture(ev.pointerId);
+            } catch {}
+          }),
+            el.addEventListener("pointerup", up),
+            el.addEventListener("pointercancel", up),
+            el.addEventListener("lostpointercapture", up),
+            root.appendChild(el));
+          return { act, el, cap, sm: el.querySelector("small"), last: "" };
+        }),
+        J = { id: null, ox: 0, oy: 0 },
+        R = () => innerHeight * 0.15,
+        home = () => {
+          ((J.ox = innerHeight * 0.27), (J.oy = innerHeight * 0.6), (base.style.left = J.ox + "px"), (base.style.top = J.oy + "px"), (knob.style.transform = ""), base.classList.remove("rim"));
+        },
+        stick = (ev) => {
+          let r = R(),
+            dx = (ev.clientX - J.ox) / r,
+            dy = (ev.clientY - J.oy) / r,
+            mg = Math.hypot(dx, dy),
+            k = mg > 1 ? 1 / mg : 1;
+          ((TOUCH.x = dx * k), (TOUCH.y = -dy * k), (TOUCH.rim = mg > 1.12 ? 1 : 0), base.classList.toggle("rim", !!TOUCH.rim));
+          knob.style.transform = "translate(" + dx * k * r + "px," + dy * k * r + "px)";
+        },
+        free = () => ((J.id = null), (TOUCH.x = TOUCH.y = TOUCH.rim = 0), home());
+      (zone.addEventListener("pointerdown", (ev) => {
+        if ((ev.preventDefault(), (TOUCH.on = 1), J.id != null)) return;
+        J.id = ev.pointerId;
+        try {
+          zone.setPointerCapture(ev.pointerId);
+        } catch {}
+        let r = R(),
+          zr = zone.getBoundingClientRect();
+        ((J.ox = Math.min(Math.max(ev.clientX, zr.left + r), zr.right - r)),
+          (J.oy = Math.min(Math.max(ev.clientY, zr.top + r), zr.bottom - r)),
+          (base.style.left = J.ox + "px"),
+          (base.style.top = J.oy + "px"),
+          stick(ev));
+      }),
+        zone.addEventListener("pointermove", (ev) => ev.pointerId === J.id && stick(ev)),
+        zone.addEventListener("pointerup", (ev) => ev.pointerId === J.id && free()),
+        zone.addEventListener("pointercancel", (ev) => ev.pointerId === J.id && free()),
+        pz.addEventListener("pointerdown", (ev) => {
+          (ev.preventDefault(), r("pause", !1));
+        }),
+        home(),
+        document.body.appendChild(root),
+        addEventListener("resize", () => J.id == null && home()));
+      return {
+        frame() {
+          let scr = document.getElementById("screen"),
+            play = !!(TOUCH.on && scr && scr.hidden),
+            port = TOUCH.on && innerHeight > innerWidth * 1.05;
+          if (!play && TOUCH.play) (free(), BT.forEach((q) => ((TOUCH.b[q.act] = 0), q.el.classList.remove("on"))));
+          ((TOUCH.play = play ? 1 : 0), (root.style.display = play || port ? "block" : "none"), (rot.style.display = port ? "flex" : "none"));
+          rot.innerHTML = "<i>⟳</i>" + (es() ? "Girá el celular para jugar" : "Turn your phone sideways to play");
+          if (!play) return;
+          let pl = null;
+          try {
+            pl = typeof kt !== "undefined" && kt && kt.controlled ? kt.controlled(0) : null;
+          } catch {}
+          let L = es() ? 0 : 1;
+          for (let q of BT) {
+            let t =
+              q.act === "attack"
+                ? pl && pl.hasBall ? ["TIRO", "SHOOT"][L] : pl && pl.jumping ? ["TRUCO", "TRICK"][L] : q.cap[L]
+                : q.act === "skill"
+                  ? pl && pl.hasBall ? ["PASE", "PASS"][L] : pl && pl.jumping ? ["TRUCO", "TRICK"][L] : q.cap[L]
+                  : q.act === "special" && pl && pl.jumping
+                    ? ["TRUCO", "TRICK"][L]
+                    : q.cap[L];
+            t !== q.last && ((q.last = t), (q.sm.textContent = t));
+          }
+        },
+      };
+    })();
     function m(g) {
       try {
         l = Array.from(navigator.getGamepads?.() || [])
@@ -33552,6 +33676,7 @@ void main(){
         l = [];
       }
       CAP ? CAP.pad(l) : CAPW && !l.some((p) => p.buttons.some((q) => q.pressed || q.value > 0.5)) && (CAPW = 0);
+      (TOUCH.on && l.some((p) => p.buttons.some((q) => q.pressed)) && (TOUCH.on = 0), TU.frame());
       return (
         l.forEach((p, b) => {
           let _ = (v) => f(p, v),
@@ -33593,6 +33718,8 @@ void main(){
             D = b ? g("ArrowRight") - g("ArrowLeft") : g("KeyD") - g("KeyA"),
             T = b ? g("ArrowUp") - g("ArrowDown") : g("KeyW") - g("KeyS"),
             K = CTRL.kb[b],
+            TP = !b && TOUCH.play ? TOUCH : null,
+            TB = (a) => !!(TP && TP.b[a]),
             PB = (a) => y(CTRL.pad[a]) || (_?.buttons[CTRL.pad[a]]?.value ?? 0) > 0.32,
             v = K.swap,
             L = PB("swap"),
@@ -33600,17 +33727,17 @@ void main(){
           return (
             (c[b] = L),
             {
-              x: D || y(15) - y(14) || d(_, 0),
-              y: T || y(12) - y(13) || -d(_, 1),
-              boost: g(K.boost) || PB("boost"),
-              jump: g(K.jump) || PB("jump"),
-              attack: g(K.attack) || PB("attack"),
-              skill: g(K.skill) || PB("skill"),
-              special: g(K.special) || PB("special"),
+              x: D || y(15) - y(14) || d(_, 0) || (TP ? TP.x : 0),
+              y: T || y(12) - y(13) || -d(_, 1) || (TP ? TP.y : 0),
+              boost: g(K.boost) || PB("boost") || TB("boost") || !!(TP && TP.rim),
+              jump: g(K.jump) || PB("jump") || TB("jump"),
+              attack: g(K.attack) || PB("attack") || TB("attack"),
+              skill: g(K.skill) || PB("skill") || TB("skill"),
+              special: g(K.special) || PB("special") || TB("special"),
               swap: g(v) || L,
               swapTap: C,
-              spin: g(K.spin) || PB("spin"),
-              tackle: g(K.tackle) || PB("tackle"),
+              spin: g(K.spin) || PB("spin") || TB("spin"),
+              tackle: g(K.tackle) || PB("tackle") || TB("tackle"),
             }
           );
         });
@@ -34690,7 +34817,7 @@ void main(){
           if ((k === 1 || (!z.jumping && P > 660)) && (!z.jumping || z.hasBall)) {
             let Q = z.jumping ? BTN("boost", Re, fe) + " + " + w : w;
             let QW = z.hasBall || z.jumping ? 300 : 520;
-            (k === 1 || !I[fe] || B - I[fe].time >= 1.09) && (f(Y - QW / 2, Z - 15, QW, 34, Vt, 5), u(Q, Y, Z + 2, 16, Gn, QW - 27));
+            !(TOUCH.play && !Re && fe === 0) && (k === 1 || !I[fe] || B - I[fe].time >= 1.09) && (f(Y - QW / 2, Z - 15, QW, 34, Vt, 5), u(Q, Y, Z + 2, 16, Gn, QW - 27));
           }
           if (k === 1 && C.practice && !z.jumping && (!I[fe] || B - I[fe].time >= 1.09)) {
             let Q = [
@@ -34708,7 +34835,7 @@ void main(){
         (k === 2 && f(P - 3, 0, 6, o, Vt),
         p(C, A, H, J),
         C.mode !== "pairs" &&
-          (f(s - 176, 28, 146, 34, Vt, 5), u((T.pads ? "START" : "ESC") + n("  PAUSA", "  PAUSE"), s - 103, 45, 14, Gn, 126)),
+          (TOUCH.play || (f(s - 176, 28, 146, 34, Vt, 5), u((T.pads ? "START" : "ESC") + n("  PAUSA", "  PAUSE"), s - 103, 45, 14, Gn, 126))),
         C.countdown > 0 || F > 0)
       ) {
         let fe = Math.ceil(C.countdown),
