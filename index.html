@@ -101,7 +101,7 @@ th,td{padding:.38em .84em}
 #screen[data-page=pause] h1{margin-bottom:2vh}
 @media(max-aspect-ratio:7/5){.wordmark{width:114%}.row>span,.compact .row>span{font-size:1.75vw}.row{font-size:1.35vw}.home .row>span{font-size:2.3vw}.val,.end{gap:.35em}.lineup{font-size:1.8vw}.home .options{width:37vw}}
 @media(max-aspect-ratio:1/1){main,.home{width:78vw}.wordmark{width:90%}.home .options{width:58vw}.home .row>span{font-size:3.7vw}.row>span,.compact .row>span{font-size:2.6vw}.row{font-size:2.3vw}.subline{font-size:2.2vw}#tag{display:none}footer{font-size:1.9vw}.guide{width:87vw}.note{font-size:2.9vw}#controllers{display:none}}
-.home .row{height:calc(var(--t)*5.9)}.home .options{margin-top:calc(var(--t)*2.2)}.home .row>span{font-size:calc(var(--t)*2.75)}</style>
+#screen[data-page=keys] .row{height:calc(var(--t)*5.15)}#screen[data-page=keys] .row>span{font-size:calc(var(--t)*2.3)}#screen[data-page=keys] .options{gap:calc(var(--t)*.75);margin-top:calc(var(--t)*2.4)}.home .row{height:calc(var(--t)*5.9)}.home .options{margin-top:calc(var(--t)*2.2)}.home .row>span{font-size:calc(var(--t)*2.75)}</style>
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -450,6 +450,55 @@ THE SOFTWARE.
       }));
   }
 
+
+  // ===== Controles configurables (se guardan con las opciones) =====
+  var CTRL_DEF = () => ({
+      kb: [
+        { jump: "Space", attack: "KeyE", skill: "KeyF", special: "KeyQ", boost: "ShiftLeft", tackle: "KeyV", spin: "KeyC", swap: "KeyR" },
+        { jump: "Enter", attack: "KeyK", skill: "KeyL", special: "KeyJ", boost: "ShiftRight", tackle: "KeyO", spin: "KeyI", swap: "KeyU" },
+      ],
+      pad: { jump: 0, attack: 2, skill: 1, special: 3, boost: 7, tackle: 5, spin: 6, swap: 4 },
+    }),
+    CTRL = CTRL_DEF(),
+    CTRL_ACTS = ["jump", "attack", "skill", "special", "boost", "tackle", "spin", "swap"],
+    CTRL_PADN = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "SELECT", "START", "L3", "R3", "↑", "↓", "←", "→"],
+    CTRL_RES = [
+      ["KeyW", "KeyA", "KeyS", "KeyD"],
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+    ],
+    CTRL_DEV = 0,
+    CAP = null,
+    CAPW = 0;
+  function ctrlLoad(o) {
+    let d = CTRL_DEF();
+    try {
+      if (o && o.kb) for (let p of [0, 1]) for (let a of CTRL_ACTS) typeof o.kb[p]?.[a] === "string" && (d.kb[p][a] = o.kb[p][a]);
+      if (o && o.pad) for (let a of CTRL_ACTS) Number.isInteger(o.pad[a]) && o.pad[a] >= 0 && o.pad[a] < 16 && (d.pad[a] = o.pad[a]);
+    } catch {}
+    return d;
+  }
+  function keyName(c) {
+    let es = typeof an === "undefined" || an.lang === "es";
+    return !c
+      ? "?"
+      : c === "Space"
+        ? es ? "ESPACIO" : "SPACE"
+        : c === "ShiftLeft"
+          ? "SHIFT"
+          : c === "ShiftRight"
+            ? es ? "SHIFT DER." : "R-SHIFT"
+            : c.startsWith("Key")
+              ? c.slice(3)
+              : c.startsWith("Digit")
+                ? c.slice(5)
+                : c.startsWith("Numpad")
+                  ? "NUM " + c.slice(6).toUpperCase()
+                  : { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Tab: "TAB", CapsLock: "BLOQ MAYÚS", Comma: ",", Period: ".", Slash: "/", Semicolon: "Ñ", Quote: "´", BracketLeft: "[", BracketRight: "]", Minus: "-", Equal: "=", Backslash: "\\", IntlBackslash: "<" }[c] || c.toUpperCase();
+  }
+  // Etiqueta del boton de una accion para el jugador p (pad: si usa joystick).
+  function BTN(act, pad, p) {
+    return pad ? CTRL_PADN[CTRL.pad[act]] ?? "?" : keyName(CTRL.kb[p ? 1 : 0][act]);
+  }
   // ===== Combate (portado de la rama Combo): fijacion de objetivo, aviso de ataque,
   // picada guiada y giro 360 con contraataque. =====
   var ATKS = {
@@ -2741,13 +2790,17 @@ THE SOFTWARE.
             [
               [n("Patinar / frenar", "Skate / brake"), "W / S", "↑ / ↓", "Stick ↑ / ↓"],
               [n("Girar", "Steer"), "A / D", "← / →", "Stick ← / →"],
-              ["Turbo", n("Shift izq.", "Left Shift"), n("Shift der.", "Right Shift"), "RT / R2"],
-              [n("Saltar", "Jump"), n("Espacio", "Space"), "Enter", "A / ×"],
-              [n("Tiro / carga", "Shoot / check"), "E", "K", "X / □"],
-              [n("Pase / golpe", "Pass / punch"), "F", "L", "B / ○"],
-              [n("Esquivar", "Dodge"), "Q", "J", "Y / △"],
-              [n("Tacleada (roba)", "Tackle (steal)"), "Shift + Q", "Shift + J", "RT + Y"],
-              [n("Cambiar patinador", "Switch skater"), "R", "U", "LB / L1"],
+              ...[
+                ["Turbo", "boost"],
+                [n("Saltar", "Jump"), "jump"],
+                [n("Tiro / carga", "Shoot / check"), "attack"],
+                [n("Pase / golpe", "Pass / punch"), "skill"],
+                [n("Esquivar", "Dodge"), "special"],
+                [n("Tacleada (roba)", "Tackle (steal)"), "tackle"],
+                [n("Giro 360°", "360° spin"), "spin"],
+                [n("Cambiar patinador", "Switch skater"), "swap"],
+              ].map(([lb, q]) => [lb, BTN(q, 0, 0), BTN(q, 0, 1), BTN(q, 1)]),
+              [n("Tacleada (combinación)", "Tackle (combo)"), BTN("boost", 0, 0) + " + " + BTN("special", 0, 0), BTN("boost", 0, 1) + " + " + BTN("special", 0, 1), BTN("boost", 1) + " + " + BTN("special", 1)],
               [n("Pausa", "Pause"), "Esc", "Esc", "Start"],
             ],
           ) +
@@ -2755,7 +2808,7 @@ THE SOFTWARE.
           n("12 trucos en el aire", "12 aerial tricks") +
           "</h2>" +
           z(
-            [n("Dirección", "Direction"), "E / K / X", "F / L / B", "Q / J / Y"],
+            [n("Dirección", "Direction"), ...["attack", "skill", "special"].map((q) => BTN(q, 0, 0) + " / " + BTN(q, 0, 1) + " / " + BTN(q, 1))],
             [
               [n("Sin girar", "Neutral"), n("Giro 360°", "Spin 360°"), "Grab", n("Mortal", "Flip")],
               ["A / ←", n("Tirabuzón 540°", "Cork 540°"), "Method grab", n("Mortal atrás", "Backflip")],
@@ -2792,6 +2845,7 @@ THE SOFTWARE.
             ),
           ) +
           "</div></div>"),
+          g(n("Configurar controles", "Configure controls"), "pad", () => m("keys")),
           g("Back", "back", x));
       } else if (i === "howto") {
         ((O = "guide"), (F = k("How to play")));
@@ -2864,6 +2918,75 @@ THE SOFTWARE.
           ) +
           "</div></div>"),
           g("Back", "back", x));
+      } else if (i === "keys") {
+        let dv = CTRL_DEV,
+          pad = dv === 2,
+          lab = {
+            jump: n("Saltar", "Jump"),
+            attack: n("Tiro / carga", "Shoot / check"),
+            skill: n("Pase / golpe", "Pass / punch"),
+            special: n("Esquive", "Dodge"),
+            boost: "Turbo",
+            tackle: n("Tacleada", "Tackle"),
+            spin: n("Giro 360°", "360° spin"),
+            swap: n("Cambiar patinador", "Switch skater"),
+          },
+          cap = (act) => {
+            let tbl = pad ? CTRL.pad : CTRL.kb[dv];
+            CAP = {
+              act,
+              dev: dv,
+              note: "",
+              done() {
+                ((CAP = null), (CAPW = 1), e.save(), D(!0));
+              },
+              assign(val) {
+                let old = tbl[act];
+                for (let a2 of CTRL_ACTS) a2 !== act && tbl[a2] === val && (tbl[a2] = old);
+                ((tbl[act] = val), this.done());
+              },
+              key(code) {
+                if (code === "Escape") return this.done();
+                if (pad) return;
+                if (CTRL_RES[dv].includes(code) || ["KeyP", "KeyM", "Backspace"].includes(code) || /^(Control|Alt|Meta|OS|Context)/.test(code))
+                  return ((this.note = n("esa tecla está reservada", "that key is reserved")), D(!0));
+                let ot = CTRL.kb[1 - dv];
+                if (CTRL_RES[1 - dv].includes(code) || CTRL_ACTS.some((a2) => ot[a2] === code))
+                  return ((this.note = n("la usa el otro jugador", "used by the other player")), D(!0));
+                this.assign(code);
+              },
+              pad(L) {
+                let cur = L.map((p) => p.buttons.map((q) => q.pressed || q.value > 0.5));
+                if (this.prev)
+                  for (let b = 0; b < cur.length; b++)
+                    for (let k2 = 0; k2 < cur[b].length && k2 < 16; k2++)
+                      if (cur[b][k2] && !this.prev[b]?.[k2]) {
+                        if (k2 === 9) return this.done();
+                        if (!pad || k2 >= 12) continue;
+                        return this.assign(k2);
+                      }
+                this.prev = cur;
+              },
+            };
+            D(!0);
+          };
+        F = k(
+          n("Controles", "Controls"),
+          n("Elegí y apretá la tecla nueva · Esc / Start cancela", "Pick one and press the new key · Esc / Start cancels"),
+        );
+        p(n("Configurar", "Configure"), "pad", [n("Teclado 1P", "Keyboard 1P"), n("Teclado 2P", "Keyboard 2P"), n("Joystick (ambos)", "Gamepad (both)")][dv], (d) => {
+          ((CTRL_DEV = (CTRL_DEV + d + 3) % 3), (CAP = null));
+        });
+        for (let act of CTRL_ACTS)
+          g(
+            lab[act] + "  ·  " + (CAP && CAP.act === act ? (CAP.note ? "✕ " + CAP.note : n(pad ? "apretá un botón…" : "apretá una tecla…", pad ? "press a button…" : "press a key…")) : BTN(act, pad, dv)),
+            "pad",
+            () => CAP || cap(act),
+          );
+        (g(n("Restablecer", "Reset to default"), "reset", () => {
+          (pad ? (CTRL.pad = CTRL_DEF().pad) : (CTRL.kb[dv] = CTRL_DEF().kb[dv]), e.save(), D(!0));
+        }),
+          g("Back", "back", () => ((CAP = null), x())));
       } else if (i === "settings") {
         F = k("Settings");
         let z = (me, Re, Ve) => p(me, Re, r[Ve] ? "On" : "Off", () => (r[Ve] = !r[Ve]));
@@ -2877,6 +3000,7 @@ THE SOFTWARE.
           p("Volume", "sound", r.vol * 10 + "%", (me) => {
             ((r.vol = Fi(r.vol + me, 11)), (r.sound = r.vol > 0));
           }),
+          g(n("Configurar controles", "Configure controls"), "pad", () => m("keys")),
           g("Done", "back", x));
       } else if (i === "pause")
         ((F = k("Paused") + Jf(A, B, t)),
@@ -33396,6 +33520,10 @@ void main(){
         KeyU: "rematch",
       };
     (addEventListener("keydown", (g) => {
+      if (CAP) {
+        (g.preventDefault(), g.repeat || CAP.key(g.code));
+        return;
+      }
       g.ctrlKey ||
         g.metaKey ||
         g.altKey ||
@@ -33423,6 +33551,7 @@ void main(){
       } catch {
         l = [];
       }
+      CAP ? CAP.pad(l) : CAPW && !l.some((p) => p.buttons.some((q) => q.pressed || q.value > 0.5)) && (CAPW = 0);
       return (
         l.forEach((p, b) => {
           let _ = (v) => f(p, v),
@@ -33444,6 +33573,8 @@ void main(){
                           ? "right"
                           : null;
           (T &&
+            !CAP &&
+            !CAPW &&
             (T !== s[b] || (g > o && ["left", "right", "up", "down"].includes(T))) &&
             (T !== s[b] && e(), (o = g + (T !== s[b] ? 0.38 : 0.15)), r(T, !0)),
             (s[b] = T));
@@ -33461,29 +33592,31 @@ void main(){
             y = (A) => f(_, A),
             D = b ? g("ArrowRight") - g("ArrowLeft") : g("KeyD") - g("KeyA"),
             T = b ? g("ArrowUp") - g("ArrowDown") : g("KeyW") - g("KeyS"),
-            v = b ? "KeyU" : "KeyR",
-            L = y(4),
+            K = CTRL.kb[b],
+            PB = (a) => y(CTRL.pad[a]) || (_?.buttons[CTRL.pad[a]]?.value ?? 0) > 0.32,
+            v = K.swap,
+            L = PB("swap"),
             C = n.has(v) || (L && !c[b]);
           return (
             (c[b] = L),
             {
               x: D || y(15) - y(14) || d(_, 0),
               y: T || y(12) - y(13) || -d(_, 1),
-              boost: g(b ? "ShiftRight" : "ShiftLeft") || y(7) || (_?.buttons[7]?.value ?? 0) > 0.32,
-              jump: g(b ? "Enter" : "Space") || y(0),
-              attack: g(b ? "KeyK" : "KeyE") || y(2),
-              skill: g(b ? "KeyL" : "KeyF") || y(1),
-              special: g(b ? "KeyJ" : "KeyQ") || y(3),
+              boost: g(K.boost) || PB("boost"),
+              jump: g(K.jump) || PB("jump"),
+              attack: g(K.attack) || PB("attack"),
+              skill: g(K.skill) || PB("skill"),
+              special: g(K.special) || PB("special"),
               swap: g(v) || L,
               swapTap: C,
-              spin: g(b ? "KeyI" : "KeyC") || y(6) || (_?.buttons[6]?.value ?? 0) > 0.32,
-              tackle: g(b ? "KeyO" : "KeyV") || y(5),
+              spin: g(K.spin) || PB("spin"),
+              tackle: g(K.tackle) || PB("tackle"),
             }
           );
         });
       return (n.clear(), p);
     }
-    return { clear: h, read: x, poll: m, pointer: i, swap: (g) => n.add(g ? "KeyU" : "KeyR") };
+    return { clear: h, read: x, poll: m, pointer: i, swap: (g) => n.add(CTRL.kb[g ? 1 : 0].swap) };
   }
   function P1(r) {
     let e,
@@ -34375,7 +34508,7 @@ void main(){
           me = A[fe][1],
           Re = T.pads > fe,
           Ve = z.speed,
-          Ae = Re ? ["X", "B", "Y", "A"] : fe ? ["K", "L", "J", "ENTER"] : ["E", "F", "Q", n("ESPACIO", "SPACE")],
+          Ae = ["attack", "skill", "special", "jump"].map((q) => BTN(q, Re, fe)),
           [oe, ce, ve, ae] = Ae,
           ne = !1,
           HP = C.hoopPos(C.elapsed),
@@ -34424,7 +34557,7 @@ void main(){
             v[fe],
             P,
             me,
-            (z.jumping ? (Re ? "RT+" : "SHIFT+") : "") + (Re ? "B" : fe ? "L" : "F") + n(" PASE", " PASS") + (RCV.human >= 0 ? " · " + (RCV.human + 1) + "P" : ""),
+            (z.jumping ? BTN("boost", Re, fe) + "+" : "") + BTN("skill", Re, fe) + n(" PASE", " PASS") + (RCV.human >= 0 ? " · " + (RCV.human + 1) + "P" : ""),
             !0,
           );
         if (!z.jumping && !C.countdown && C.rampLift > 0.95) {
@@ -34516,7 +34649,7 @@ void main(){
               t.restore(),
               u(lab, 10 - 22, 0, 19, hot ? Ui : Gn, 140),
               f(bw / 2 - 98, -17, 92, 34, hot ? Ui : hl, 5),
-              u((Re ? "LT" : fe ? "I" : "C") + " 360°", bw / 2 - 52, 1, 16, "#120a33", 84, !1),
+              u(BTN("spin", Re, fe) + " 360°", bw / 2 - 52, 1, 16, "#120a33", 84, !1),
               f(-bw / 2 - 1, 21, bw * xf(1 - IN.eta / 0.42, 0.06, 1), 4, col),
               t.restore());
           }
@@ -34551,11 +34684,11 @@ void main(){
         if ((g(P - 107, o - 112, C, A, z, T.rings), !C.countdown)) {
           let w = z.hasBall
               ? oe + n(" TIRO    ", " SHOOT    ") + ce + (C.practice || C.mode === "duel" ? n(" GLOBO", " LOB") : RCV ? n(" PASE", " PASS") : n(" PASE · NADIE A TIRO", " PASS · NOBODY OPEN"))
-              : oe + n(" CARGA   ", " CHECK   ") + ce + n(" GOLPE   ", " PUNCH   ") + (Re ? "RB" : fe ? "O" : "V") + n(" TACLEADA   ", " TACKLE   ") + (Re ? "LT" : fe ? "I" : "C") + " 360°",
+              : oe + n(" CARGA   ", " CHECK   ") + ce + n(" GOLPE   ", " PUNCH   ") + BTN("tackle", Re, fe) + n(" TACLEADA   ", " TACKLE   ") + BTN("spin", Re, fe) + " 360°",
             Y = k === 1 ? P * 0.5 : M + 149,
             Z = k === 1 ? o - 69 : W - 60;
           if ((k === 1 || (!z.jumping && P > 660)) && (!z.jumping || z.hasBall)) {
-            let Q = z.jumping ? (Re ? "RT + " : "SHIFT + ") + w : w;
+            let Q = z.jumping ? BTN("boost", Re, fe) + " + " + w : w;
             let QW = z.hasBall || z.jumping ? 300 : 520;
             (k === 1 || !I[fe] || B - I[fe].time >= 1.09) && (f(Y - QW / 2, Z - 15, QW, 34, Vt, 5), u(Q, Y, Z + 2, 16, Gn, QW - 27));
           }
@@ -34620,6 +34753,7 @@ void main(){
   try {
     Object.assign(an, JSON.parse(localStorage.getItem("ringrush-arcade") || "{}"));
   } catch {}
+  ((CTRL = ctrlLoad(an.ctrl)), (an.ctrl = CTRL));
   var Gs = P1(an),
     Nn,
     Qo,
@@ -34646,7 +34780,7 @@ void main(){
     for (let [e, t] of bf.entries()) {
       if (((t.hidden = !kt?.teamPlay || Pn || Jn || (!!e && !kt.local)), t.hidden)) continue;
       let n = Tf(Sl(kt.controlled(e), an.nums)),
-        i = r > e ? "LB" : e ? "U" : "R",
+        i = BTN("swap", r > e, e),
         s = an.lang === "es" ? "Cambiar" : "Switch",
         o = n + i + s + Js[e][1];
       t.dataset.state !== o &&
