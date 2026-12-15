@@ -682,6 +682,7 @@ THE SOFTWARE.
         (e.progress = 0),
         (e.anim = e.span = 0.52),
         (e.spinDodge = !0),
+        (e.quickTurn = !1),
         (e.spinSide = a),
         (e.dodgeDir = a),
         (e.dodgeReward = !1),
@@ -1153,8 +1154,8 @@ THE SOFTWARE.
         this.playBall(e),
         this.trackLap(),
         this.testWallHoop(e),
-        this.remaining === 0 && (this.scores[0] !== this.scores[1] ? (this.overtime && !this.replayDone ? this.queueReplay() : this.finish()) : (this.overtime = !0)),
-        this.finishAt != null && this.elapsed >= this.finishAt && this.finish());
+        this.remaining === 0 && (this.scores[0] !== this.scores[1] ? this.queueReplay() : (this.overtime = !0)),
+        this.finishAt != null && this.elapsed >= this.finishAt && this.queueReplay());
     }
     // Estadio Sakura: torii que dan turbo y viento que empuja en un sector.
     arenaFX(dt) {
@@ -1186,9 +1187,16 @@ THE SOFTWARE.
         }
       }
     }
+    // Fin del partido: repite el ultimo gol del ganador (gol de oro, gol que llega al objetivo o gol del triunfo por tiempo).
     queueReplay() {
-      this.replayAt == null && (this.replayAt = this.elapsed + 1.25);
-      this.elapsed >= this.replayAt && this.startReplay();
+      if (this.replayDone || this.practice) return this.finish();
+      let w = this.scores[0] > this.scores[1] ? 0 : 1,
+        P = this.clipPend;
+      this.replayAt == null && (this.replayAt = this.elapsed + (this.finishAt != null || P ? 0 : 1.1));
+      if (P && P.team === w) return;
+      if (this.elapsed < this.replayAt) return;
+      let c = this.clips && this.clips[w];
+      c ? this.startReplay(c) : ((this.replayDone = !0), this.finish());
     }
     snap() {
       let cp = (o) => {
@@ -1201,7 +1209,7 @@ THE SOFTWARE.
         return r;
       };
       let m = cp(this);
-      for (let k of ["finished", "replayAt", "replayDone", "lastGoalT", "lastGoalId"]) delete m[k];
+      for (let k of ["finished", "replayAt", "replayDone", "lastGoalT", "lastGoalId", "finishAt"]) delete m[k];
       return { t: this.elapsed, p: this.players.map(cp), b: cp(this.ball), h: cp(this.hoop), m };
     }
     recordFrame() {
@@ -1210,6 +1218,8 @@ THE SOFTWARE.
       for (let e of this.events) e._rec || ((e._rec = 1), ["whistle", "end", "count"].includes(e.type) || f.ev.push({ ...e, replay: !0 }));
       let R = this.rec || (this.rec = []);
       for (R.push(f); R.length && R[0].t < this.elapsed - 6.5;) R.shift();
+      let P = this.clipPend;
+      P && this.elapsed >= P.t + 1.15 && (((this.clips || (this.clips = {}))[P.team] = { ...P, fr: R.filter((q) => q.t >= P.t - 3.1) }), (this.clipPend = null));
     }
     applySnap(a, b, u) {
       let mix = (o, A, B) => {
@@ -1225,11 +1235,12 @@ THE SOFTWARE.
       let lay = this.rampLayout;
       (mix(this, a.m, b.m), this.rampLayout !== lay && setMegaLayout(this.rampLayout), (MEGA_LIFT = this.rampLift ?? 1));
     }
-    startReplay() {
-      let g = this.lastGoalT ?? this.elapsed,
-        fr = (this.rec || []).filter((f) => f.t >= g - 3.1 && f.t <= g + 1.15);
+    startReplay(c) {
+      let g = c ? c.t : this.lastGoalT ?? this.elapsed,
+        fr = c ? c.fr : (this.rec || []).filter((f) => f.t >= g - 3.1 && f.t <= g + 1.15);
       if (fr.length < 3 || !(fr.at(-1).t > g)) return ((this.replayDone = !0), this.finish());
-      this.replay = { fr, i: 0, t: fr[0].t, g, id: this.lastGoalId ?? 0, start: fr[0].t, end: fr.at(-1).t, speed: 0.62, real: 0, armed: !1, live: this.snap(), goalShown: !1 };
+      window.__rskip = 0;
+      this.replay = { fr, i: 0, t: fr[0].t, g, id: c ? c.id : this.lastGoalId ?? 0, start: fr[0].t, end: fr.at(-1).t, speed: 0.62, real: 0, armed: !1, live: this.snap(), goalShown: !1, gold: c ? c.ot : !!this.overtime, score: this.scores[0] + " - " + this.scores[1], pts: c ? c.pts : 1, bt: 0 };
       (this.applySnap(fr[0], fr[0], 0));
     }
     endReplay() {
@@ -1239,12 +1250,17 @@ THE SOFTWARE.
     stepReplay(e, t) {
       let R = this.replay;
       R.real += e;
-      let press = t.some((q) => q && (q.jump || q.attack || q.skill));
+      let press = t.some((q) => q && (q.jump || q.attack || q.skill)),
+        tap = window.__rskip;
+      window.__rskip = 0;
+      if (tap && R.real > 0.45) return this.endReplay();
       if (!press) R.armed = !0;
       else if (R.armed && R.real > 0.45) return this.endReplay();
       let d = R.t - R.g,
-        slow = Dt((d + 0.8) / 0.28, 0, 1) * Dt((0.4 - d) / 0.28, 0, 1);
-      ((R.speed = 0.62 - 0.44 * slow), (R.slow = slow), (R.t += e * R.speed));
+        slow = Dt((d + 0.8) / 0.28, 0, 1) * Dt((0.4 - d) / 0.28, 0, 1),
+        bt = Dt(1 - Math.abs(d + 0.02) / 0.06, 0, 1);
+      // tiempo bala: casi congelado justo cuando la pelota entra
+      ((R.bt = bt), (R.speed = (0.62 - 0.44 * slow) * (1 - 0.8 * bt)), (R.slow = slow), (R.t += e * R.speed));
       if (R.t >= R.end) return this.endReplay();
       let fr = R.fr;
       for (; R.i < fr.length - 2 && fr[R.i + 1].t <= R.t;) {
@@ -1292,7 +1308,7 @@ THE SOFTWARE.
         (e.anim = zt(e.anim, t)),
         (e.turbo = !1),
         (e.progress = e.anim ? 1 - e.anim / e.span : 0),
-        e.anim || ((e.action = ""), (e.dive = !1), (e.spinDodge = !1)),
+        e.anim || ((e.action = ""), (e.dive = !1), (e.spinDodge = !1), (e.quickTurn = !1)),
         e.spent || (e.stamina = _n(100, e.stamina + t * 16)),
         e.stamina >= 24 && (e.tired = !1),
         e.hasBall && (e.held += t),
@@ -1382,11 +1398,18 @@ THE SOFTWARE.
         this.trickInput(e, n);
       else if (n.special && !e.prev.special && !e.dashCD && !e.air && e.stamina >= 16 && e.anim < 0.13) {
         if (n.boost) e.reload || (cbStart(this, e, "tackle", n), this.event("tackle", e, 0.8));
-        else {
+        else if (e.human >= 0) {
+          // media vuelta: giro de 180 en el acto conservando buena parte de la velocidad
+          let C = It(s) > 0.1 ? Math.sign(s) : Math.sign((a - RC) * (e.x * f - e.z * h)) || 1,
+            fw = e.vx * h + e.vz * f,
+            sp = fn(16, It(fw) * 0.8 + 4);
+          ((e.angle = Kn(e.angle + Math.PI)), (e.vx = dt(e.angle) * sp), (e.vz = Tt(e.angle) * sp), (e.turn = 0), (e.rampCoast = !1));
+          ((e.dodgeDir = C), (e.quickTurn = !0), Z0(e, "dodge", 0.44), Tl(e, 12), (e.dodgeReward = !1), this.event("quickTurn", e, 0.75));
+        } else {
           let C = It(s) > 0.1 ? Math.sign(s) : Math.sign((a - RC) * (e.x * f - e.z * h)) || 1;
-          ((e.dodgeDir = C), (e.vx -= C * f * 17), (e.vz += C * h * 17), Z0(e, "dodge", 0.5), Tl(e, 16), (e.dodgeReward = !1), this.event("dodge", e, 0.7));
+          ((e.dodgeDir = C), (e.quickTurn = !1), (e.vx -= C * f * 17), (e.vz += C * h * 17), Z0(e, "dodge", 0.5), Tl(e, 16), (e.dodgeReward = !1), this.event("dodge", e, 0.7));
         }
-        e.dashCD = 0.91;
+        e.dashCD = e.quickTurn ? 0.6 : 0.91;
       } else
         !e.reload &&
           e.anim < 0.14 &&
@@ -1913,11 +1936,12 @@ THE SOFTWARE.
         i = this.players[n.last];
       if (!i || !this.players.some((c) => c.team === e)) return !1;
       if (!this.lapDone(e)) return (this.event("locked", i, 0.6), !1);
+      if (this.replayAt != null || this.finishAt != null) return !1;
       let s = i.team === e ? i : this.players[e],
         prevKind = this.hoop.var || this.hoop.kind;
       ((this.hoop.on = !1), syncHoopK(this.hoop), (this.lapTeam = -1), (this.lapAcc = 0), (this.lapSent = !1));
       ((this.scores[e] += t), this.record(s, "goals"), this.event("goal", s, 1, -1, n), (this.events.at(-1).points = t));
-      ((this.lastGoalT = this.elapsed), (this.lastGoalId = s.id));
+      ((this.lastGoalT = this.elapsed), (this.lastGoalId = s.id), (this.clipPend = { t: this.elapsed, id: s.id, team: e, ot: !!this.overtime, pts: t }));
       this.goalTarget && this.scores[e] >= this.goalTarget && this.finishAt == null && (this.finishAt = this.elapsed + 1.25);
       this.hoopMode === "always" && !(this.goalTarget && this.scores[e] >= this.goalTarget) && this.openHoop(-1, s, prevKind === "ring" ? "wall" : prevKind === "wall" ? "sky" : "ring");
       let o = this.players.filter((c) => c.team !== e),
@@ -2797,7 +2821,7 @@ THE SOFTWARE.
                 [n("Saltar", "Jump"), "jump"],
                 [n("Tiro / carga", "Shoot / check"), "attack"],
                 [n("Pase / golpe", "Pass / punch"), "skill"],
-                [n("Esquivar", "Dodge"), "special"],
+                [n("Media vuelta", "Quick turn"), "special"],
                 [n("Tacleada (roba)", "Tackle (steal)"), "tackle"],
                 [n("Giro 360°", "360° spin"), "spin"],
                 [n("Cambiar patinador", "Switch skater"), "swap"],
@@ -2886,8 +2910,8 @@ THE SOFTWARE.
           me(
             n("5 · Velocidad", "5 · Speed"),
             n(
-              "Turbo con Shift / RT. Si te vienen a tacklear suena un aviso y arriba se ve de dónde. El esquive (Q / Y) te corre de costado; el GIRO 360° (C / LT) en el momento justo te da súper turbo y deja al atacante en el piso. Tres trucos perfectos seguidos también dan súper velocidad.",
-              "Turbo with Shift / RT. When someone comes to tackle you, a warning sounds and the top banner shows from where. The dodge (Q / Y) slides you aside; the 360° SPIN (C / LT) at the right moment gives you a super boost and trips the attacker. Three perfect tricks in a row also give super speed.",
+              "Turbo con Shift / RT. Si te vienen a tacklear suena un aviso y arriba se ve de dónde. La MEDIA VUELTA (Q / Y) te da vuelta en el acto para cambiar de sentido sin perder casi velocidad; el GIRO 360° (C / LT) en el momento justo te da súper turbo y deja al atacante en el piso. Tres trucos perfectos seguidos también dan súper velocidad.",
+              "Turbo with Shift / RT. When someone comes to tackle you, a warning sounds and the top banner shows from where. The QUICK TURN (Q / Y) spins you around on the spot to change direction while keeping most of your speed; the 360° SPIN (C / LT) at the right moment gives you a super boost and trips the attacker. Three perfect tricks in a row also give super speed.",
             ),
           ) +
           me(
@@ -2914,8 +2938,8 @@ THE SOFTWARE.
           me(
             n("9 · Joystick", "9 · Gamepad"),
             n(
-              "Todo se juega con mando: stick para moverte, A saltar, X tiro / carga / truco, B pase / golpe / truco, Y esquive / truco, RB tacleada, LT giro 360°, RT turbo, LB cambiar de patinador, Start pausa.",
-              "Everything works on a gamepad: stick to move, A jump, X shoot / check / trick, B pass / punch / trick, Y dodge / trick, RB tackle, LT 360° spin, RT turbo, LB switch skater, Start pause.",
+              "Todo se juega con mando: stick para moverte, A saltar, X tiro / carga / truco, B pase / golpe / truco, Y media vuelta / truco, RB tacleada, LT giro 360°, RT turbo, LB cambiar de patinador, Start pausa.",
+              "Everything works on a gamepad: stick to move, A jump, X shoot / check / trick, B pass / punch / trick, Y quick turn / trick, RB tackle, LT 360° spin, RT turbo, LB switch skater, Start pause.",
             ),
           ) +
           "</div></div>"),
@@ -2927,7 +2951,7 @@ THE SOFTWARE.
             jump: n("Saltar", "Jump"),
             attack: n("Tiro / carga", "Shoot / check"),
             skill: n("Pase / golpe", "Pass / punch"),
-            special: n("Esquive", "Dodge"),
+            special: n("Media vuelta", "Quick turn"),
             boost: "Turbo",
             tackle: n("Tacleada", "Tackle"),
             spin: n("Giro 360°", "360° spin"),
@@ -31059,6 +31083,14 @@ restPos=position;`,
           drv.forEach((d, k) => (keepArms && ARM.has(d) ? d.quaternion.copy(sQ[k]) : (q.copy(d.quaternion), d.quaternion.copy(sQ[k]).slerp(q, w))));
           rig.pelvis.position.lerp(sP, 1 - w);
         }
+        if (s.action === "dodge" && s.quickTurn) {
+          let M = s.progress || 0,
+            I = Math.sin(Math.PI * Math.min(1, M / 0.85)),
+            sd = s.dodgeDir || 1;
+          ((rig.pelvis.position.y -= 0.11 * I), sl(rig.body, 0.36, 0.22 * sd, 0.2 * sd, I), sl(rig.head, -0.3, 0.28 * sd, 0, I));
+          for (let L of rig.limbs)
+            (sl(L.upper, -0.1, 0, L.s * 1.05, I), sl(L.fore, -0.45, 0, -L.s * 0.25, I), sl(L.thigh, -0.95, 0, 0.12 * L.s, I), sl(L.calf, 1.35, 0, 0, I), sl(L.skate, -0.4, L.s * 0.2, -0.12 * L.s, I));
+        }
         if (s.action === "dodge" && s.spinDodge) {
           let M = s.progress || 0,
             I = Math.sin(Math.PI * M),
@@ -33110,7 +33142,7 @@ void main(){
     }
     let k = 1 - Math.exp(-dt * 7);
     cd.a += Kn(sc.angle - cd.a) * (1 - Math.exp(-dt * 2.2));
-    cd.orbit += dt * 0.55 * close;
+    cd.orbit += dt * (0.55 * close + 1.7 * (R.bt || 0));
     let free = b.owner < 0,
       sep = Math.hypot(b.x - sc.x, b.z - sc.z),
       bw = d < 0 ? (sep < 45 ? (free ? 0.35 + 0.45 * Dt((d + 0.5) / 0.45, 0, 1) : 0.25) : 0) : 0,
@@ -33120,7 +33152,7 @@ void main(){
       fz = (sc.z * (1 - bw) + b.z * bw) * (1 - gw) + (gp ? gp.z : 0) * gw,
       fy = Math.max(sc.y + 1.05, b.y * bw + (sc.y + 1.1) * (1 - bw)) * (1 - gw) + (gp ? gp.y : 0) * gw,
       ang = cd.a + cd.side * (Math.PI * (0.58 - 0.42 * prog) + cd.orbit),
-      dist = 8.4 - 3.3 * close + 6.5 * after + Math.min(9, sep * 0.3 * bw),
+      dist = 8.4 - 3.3 * close - 1.4 * (R.bt || 0) + 6.5 * after + Math.min(9, sep * 0.3 * bw),
       h = 1.5 - 0.75 * close + 4.2 * after,
       px = fx + Math.sin(ang) * dist,
       pz = fz + Math.cos(ang) * dist,
@@ -33134,7 +33166,7 @@ void main(){
       cam.position.copy(cd.p),
       cam.lookAt(cd.f),
       cam.rotateZ(0.07 * close * Math.sin(R.real * 1.3)),
-      (cam.fov = 54 - 12 * close + 8 * after));
+      (cam.fov = 54 - 12 * close - 5 * (R.bt || 0) + 8 * after));
   }
   var replayEl = null;
   function replayFX(R, time, paused) {
@@ -33143,12 +33175,15 @@ void main(){
       let el = document.createElement("div");
       ((el.id = "replayfx"),
         (el.innerHTML =
-          '<i class="bar top"></i><i class="bar bot"></i><b class="rec"><s></s><span></span></b><b class="slow"></b><b class="skip"></b><b class="flash"></b><b class="gol"></b>'),
-        document.body.appendChild(el));
+          '<i class="vig"></i><i class="bar top"></i><i class="bar bot"></i><b class="rec"><s></s><span></span></b><b class="slow"></b><b class="skip"></b><b class="flash"></b><b class="gol"></b><b class="sub"></b>'),
+        document.body.appendChild(el),
+        el.addEventListener("pointerdown", (ev) => (ev.preventDefault(), (window.__rskip = 1))));
       let st = document.createElement("style");
       ((st.textContent =
-        '#replayfx{position:fixed;inset:0;pointer-events:none;z-index:40;font-family:Cabina,"Arial Black",sans-serif;opacity:0;transition:opacity .25s}#replayfx.on{opacity:1}' +
-        "#replayfx .bar{position:absolute;left:0;right:0;height:10.5vh;background:#07040f;box-shadow:0 0 0 2px #ff2e88}#replayfx .top{top:0}#replayfx .bot{bottom:0}" +
+        '#replayfx{position:fixed;inset:0;pointer-events:none;z-index:40;font-family:Cabina,"Arial Black",sans-serif;opacity:0;transition:opacity .25s}#replayfx.on{opacity:1;pointer-events:auto}' +
+        "#replayfx .bar{position:absolute;left:0;right:0;height:10.5vh;background:#07040f;box-shadow:0 0 0 2px #ff2e88;transition:transform .45s cubic-bezier(.2,.9,.3,1)}#replayfx .top{top:0;transform:translateY(-100%)}#replayfx .bot{bottom:0;transform:translateY(100%)}#replayfx.on .bar{transform:none}" +
+        "#replayfx .vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(40,0,60,.55) 80%,rgba(8,0,20,.9) 100%);opacity:0}" +
+        "#replayfx .sub{position:absolute;left:0;right:0;top:calc(38% + var(--t,1vh)*16);text-align:center;font-size:calc(var(--t,1vh)*3.6);color:#7ff6ff;letter-spacing:.22em;text-shadow:0 0 14px #12c8ff,0 .12em 0 #2a0b3d;opacity:0}" +
         "#replayfx .rec{position:absolute;top:3.2vh;left:3vw;color:#fff;font-size:calc(var(--t,1vh)*3.6);letter-spacing:.12em;display:flex;align-items:center;gap:.6em;text-shadow:0 0 12px #ff2e88}" +
         "#replayfx .rec s{width:.75em;height:.75em;border-radius:50%;background:#ff2b3d;box-shadow:0 0 14px #ff2b3d;animation:rfxb 1s steps(2) infinite}@keyframes rfxb{50%{opacity:0}}" +
         "#replayfx .slow{position:absolute;bottom:3.3vh;left:3vw;color:#7ff6ff;font-size:calc(var(--t,1vh)*3);letter-spacing:.3em;text-shadow:0 0 10px #12c8ff;transition:opacity .3s}" +
@@ -33162,15 +33197,18 @@ void main(){
     el.classList.toggle("on", !!R && !paused);
     if (!R) return;
     let es = an.lang === "es";
-    ((el.querySelector(".rec span").textContent = es ? "REPETICIÓN · GOL DE ORO" : "REPLAY · GOLDEN GOAL"),
+    ((el.querySelector(".rec span").textContent = R.gold ? (es ? "REPETICIÓN · GOL DE ORO" : "REPLAY · GOLDEN GOAL") : es ? "REPETICIÓN · GOL DE LA VICTORIA" : "REPLAY · WINNING GOAL"),
       (el.querySelector(".slow").textContent = R.slow > 0.5 ? (es ? "CÁMARA LENTA ×" : "SLOW MOTION ×") + R.speed.toFixed(2) : ""),
-      (el.querySelector(".skip").textContent = es ? "A / ESPACIO · SALTAR" : "A / SPACE · SKIP"));
+      (el.querySelector(".skip").textContent = TOUCH.on ? (es ? "TOCÁ · SALTAR" : "TAP · SKIP") : es ? "A / ESPACIO · SALTAR" : "A / SPACE · SKIP"),
+      (el.querySelector(".vig").style.opacity = Math.min(1, (R.slow || 0) * 0.7 + (R.bt || 0) * 0.5).toFixed(3)));
     let f = R.flash != null ? R.real - R.flash : -1,
       fl = f >= 0 ? Math.max(0, 0.85 - f * 1.6) : 0,
       g = f >= 0 ? Math.min(1, f * 3) * Math.max(0, Math.min(1, (3.2 - f) * 2)) : 0;
     ((el.querySelector(".flash").style.opacity = fl.toFixed(3)),
-      (el.querySelector(".gol").textContent = es ? "¡GOL DE ORO!" : "GOLDEN GOAL!"),
+      (el.querySelector(".gol").textContent = R.gold ? (es ? "¡GOL DE ORO!" : "GOLDEN GOAL!") : es ? "¡GOLAZO!" : "WHAT A GOAL!"),
       (el.querySelector(".gol").style.opacity = g.toFixed(3)),
+      (el.querySelector(".sub").textContent = (R.gold ? (es ? "PRÓRROGA" : "OVERTIME") : es ? "GOL DE LA VICTORIA" : "WINNING GOAL") + (R.pts > 1 ? " ×2" : "") + "  ·  " + R.score),
+      (el.querySelector(".sub").style.opacity = (f >= 0 ? Math.min(1, Math.max(0, f - 0.35) * 2.5) * Math.max(0, Math.min(1, (3.4 - f) * 2)) : 0).toFixed(3)),
       (el.querySelector(".gol").style.transform = "scale(" + (1.35 - 0.35 * Math.min(1, Math.max(0, f) * 2.5)).toFixed(3) + ") rotate(-4deg)"));
   }
   function w1(r, e, t) {
@@ -33347,10 +33385,10 @@ void main(){
           S = j(Q.x, Q.z);
         (Te.root.position.set(Q.x, Q.y + 0.015, Q.z),
           Te.root.quaternion.setFromUnitVectors($0, S.lerp($0, 0.15 + (Q.ramp ? 0.83 : 0.2) * Gr(1, Q.air)).normalize()),
-          Te.root.rotateY(Q.angle + (Q.action === "dodge" ? -(Q.dodgeDir || 1) * Math.PI * (1 - Math.cos(Math.PI * Q.progress)) : 0)),
+          Te.root.rotateY(Q.angle + (Q.action === "dodge" ? (Q.quickTurn ? (Q.dodgeDir || 1) * Math.PI * (1 - ((u) => u * u * (3 - 2 * u))(Math.min(1, (Q.progress || 0) / 0.6))) : -(Q.dodgeDir || 1) * Math.PI * (1 - Math.cos(Math.PI * Q.progress))) : 0)),
           Q.dive && Te.root.rotateX(0.95 * fn(0, 1 - 2 * (Te.atkW || 0))),
           Q.action === "tackle" && w > 0 && f.burst({ x: Q.x, y: Q.y + 1, z: Q.z }, 2, 16734495, 0.5, 3, 0.2),
-          Q.action === "dodge" && w > 0 && f.burst({ x: Q.x, y: Q.y + 0.9, z: Q.z }, 3, 5898239, 0.6, 3, 0.25));
+          Q.action === "dodge" && w > 0 && (Q.quickTurn ? Q.progress < 0.6 && f.burst({ x: Q.x, y: Q.y + 0.15, z: Q.z }, 4, 16769354, 0.35, 5, 0.22) : f.burst({ x: Q.x, y: Q.y + 0.9, z: Q.z }, 3, 5898239, 0.6, 3, 0.25)));
         let E = Q.superBoost ? { ...Q, trickBoost: 1.4 } : Q;
         if (
           (Te.pose({ ...E, time: Y + xe * 0.45 }, w),
@@ -33579,7 +33617,7 @@ void main(){
           ["jump", "A", ["SALTO", "JUMP"], 25, 31, 19, "#6dff8a"],
           ["attack", "X", ["CARGA", "CHECK"], 43, 47, 15, "#5fb8ff"],
           ["skill", "B", ["GOLPE", "PUNCH"], 7, 47, 15, "#ff5f7a"],
-          ["special", "Y", ["ESQUIVE", "DODGE"], 25, 63, 15, "#ffd84a"],
+          ["special", "Y", ["VUELTA", "U-TURN"], 25, 63, 15, "#ffd84a"],
           ["boost", "»", ["TURBO", "BOOST"], 46, 14, 13, "#25f3ff"],
           ["tackle", "⚡", ["TACLEADA", "TACKLE"], 46, 79, 12, "#ff8a3c"],
           ["spin", "360", ["GIRO", "SPIN"], 5, 79, 12, "#c58bff"],
@@ -33642,7 +33680,7 @@ void main(){
       return {
         frame() {
           let scr = document.getElementById("screen"),
-            play = !!(TOUCH.on && scr && scr.hidden),
+            play = !!(TOUCH.on && scr && scr.hidden && !(typeof kt !== "undefined" && kt && kt.replay)),
             port = TOUCH.on && innerHeight > innerWidth * 1.05;
           if (!play && TOUCH.play) (free(), BT.forEach((q) => ((TOUCH.b[q.act] = 0), q.el.classList.remove("on"))));
           ((TOUCH.play = play ? 1 : 0), (root.style.display = play || port ? "block" : "none"), (rot.style.display = port ? "flex" : "none"));
@@ -34192,6 +34230,8 @@ void main(){
           break;
         case "jump":
         case "tackle":
+        case "quickTurn":
+          P(n, j, 0.3, 2400, 700, 0.3 * ge, 0.8, M, 0.04);
         case "dodge":
           (O(n, j, ae === "jump" ? 77 : 65, 0.089, 0.093 * ge, 0.125, M, ae === "jump" ? -16 : 12),
             P(n, j, 0.37, 331, 1800, 0.33 * ge, 0.9, M, 0.033),
